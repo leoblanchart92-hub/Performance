@@ -56,8 +56,13 @@ $received=(Get-NetAdapterStatistics -ErrorAction SilentlyContinue|Measure-Object
   return list.whereType<Map<String,dynamic>>().map(Proc.fromJson).toList();
  }
 }
-class UpdateInfo{UpdateInfo(this.version,this.url);final String version,url;}
+class UpdateInfo{UpdateInfo(this.version,this.url,this.portable);final String version,url;final bool portable;}
 class Updater{
+ bool get isPortable{
+  final exe=Platform.resolvedExecutable.toLowerCase();
+  final roots=[Platform.environment['ProgramFiles'],Platform.environment['ProgramFiles(x86)']].whereType<String>().map((p)=>p.toLowerCase());
+  return !roots.any((p)=>exe.startsWith(p+'\\'));
+ }
  Future<UpdateInfo?> check()async{
   final current=(await PackageInfo.fromPlatform()).version;
   final r=await http.get(Uri.parse('https://api.github.com/repos/'+repository+'/releases/latest'),headers:{'Accept':'application/vnd.github+json','User-Agent':'Performance-Desktop'}).timeout(const Duration(seconds:15));
@@ -65,10 +70,11 @@ class Updater{
   final release=jsonDecode(r.body) as Map<String,dynamic>;
   final version=(release['tag_name']??'').toString().replaceFirst(RegExp(r'^v'),'');
   if(version.isEmpty||!newer(version,current))return null;
-  final assets=(release['assets'] as List? ?? []);Map<String,dynamic>? installer;
-  for(final a in assets){if(a is Map<String,dynamic>&&a['name']=='Performance-Setup.exe')installer=a;}
-  if(installer==null)throw Exception('Installateur absent de la release.');
-  return UpdateInfo(version,installer['browser_download_url'].toString());
+  final wanted=isPortable?'Performance-Portable.zip':'Performance-Setup.exe';
+  final assets=(release['assets'] as List? ?? []);Map<String,dynamic>? asset;
+  for(final a in assets){if(a is Map<String,dynamic>&&a['name']==wanted)asset=a;}
+  if(asset==null)throw Exception('Fichier de mise à jour absent : '+wanted);
+  return UpdateInfo(version,asset['browser_download_url'].toString(),isPortable);
  }
  bool newer(String a,String b){
   List<int> parts(String s)=>s.split('+').first.split('.').map((x)=>int.tryParse(x)??0).toList();
@@ -79,9 +85,30 @@ class Updater{
  Future<void> install(UpdateInfo u)async{
   final r=await http.get(Uri.parse(u.url)).timeout(const Duration(minutes:5));
   if(r.statusCode!=200)throw Exception('Téléchargement impossible.');
-  final f=File(Directory.systemTemp.path+Platform.pathSeparator+'Performance-Setup-'+u.version+'.exe');
-  await f.writeAsBytes(r.bodyBytes,flush:true);
-  await Process.start(f.path,['/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'],mode:ProcessStartMode.detached);
+  if(!u.portable){
+   final f=File(Directory.systemTemp.path+Platform.pathSeparator+'Performance-Setup-'+u.version+'.exe');
+   await f.writeAsBytes(r.bodyBytes,flush:true);
+   await Process.start(f.path,['/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'],mode:ProcessStartMode.detached);
+   exit(0);
+  }
+  final temp=Directory.systemTemp.createTempSync('performance-update-');
+  final zip=File('${temp.path}\\Performance-Portable.zip');
+  await zip.writeAsBytes(r.bodyBytes,flush:true);
+  final extract=Directory('${temp.path}\\extracted')..createSync();
+  final result=await Process.run('powershell.exe',['-NoProfile','-NonInteractive','-Command','Expand-Archive -LiteralPath "${zip.path}" -DestinationPath "${extract.path}" -Force']);
+  if(result.exitCode!=0)throw Exception('Extraction de la mise à jour impossible : ${result.stderr}');
+  final appDir=File(Platform.resolvedExecutable).parent.path;
+  final exe=Platform.resolvedExecutable;
+  final script=File('${temp.path}\\update.ps1');
+  String psQuote(String s)=>"'"+s.replaceAll("'","''")+"'";
+  await script.writeAsString('''
+$ErrorActionPreference = 'Stop'
+Wait-Process -Id ${pid} -ErrorAction SilentlyContinue
+Copy-Item -Path ${psQuote(extract.path+'\\*')} -Destination ${psQuote(appDir)} -Recurse -Force
+Start-Process -FilePath ${psQuote(exe)}
+Remove-Item -LiteralPath ${psQuote(temp.path)} -Recurse -Force -ErrorAction SilentlyContinue
+''');
+  await Process.start('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',script.path],mode:ProcessStartMode.detached);
   exit(0);
  }
 }
