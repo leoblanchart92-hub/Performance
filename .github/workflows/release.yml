@@ -1,0 +1,72 @@
+name: Build and release Performance
+
+on:
+  push:
+    branches:
+      - "main"
+      - "feature/performance-desktop"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Build Windows installer
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install unzip
+        shell: pwsh
+        run: choco install unzip --no-progress -y
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate Windows runner
+        run: flutter create --platforms=windows --project-name performance .
+      - name: Remove generated example test
+        shell: pwsh
+        run: Remove-Item -Force test/widget_test.dart -ErrorAction SilentlyContinue
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Analyze Dart code
+        run: flutter analyze --no-fatal-infos
+      - name: Run tests
+        run: flutter test
+      - name: Set application version
+        id: version
+        shell: pwsh
+        run: |
+          $version = "0.1.${{ github.run_number }}"
+          "value=$version" >> $env:GITHUB_OUTPUT
+          "Application version: $version"
+      - name: Build Windows release
+        shell: pwsh
+        run: flutter build windows --release --build-name=${{ steps.version.outputs.value }} --build-number=${{ github.run_number }}
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Create installer
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.value }}"
+          New-Item -ItemType Directory -Force -Path "build/installer" | Out-Null
+          & "C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe" "/DAppVersion=$version" "installer/Performance.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Performance-Windows
+          path: build/installer/Performance-Setup.exe
+          if-no-files-found: error
+      - name: Publish GitHub release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.value }}
+          target_commitish: ${{ github.sha }}
+          name: Performance v${{ steps.version.outputs.value }}
+          generate_release_notes: true
+          files: build/installer/Performance-Setup.exe
