@@ -25,9 +25,17 @@ class Snapshot{
  }
 }
 class Proc{
- Proc(this.name,this.pid,this.memory,this.cpu);
- final String name;final int pid;final double memory,cpu;
- factory Proc.fromJson(Map<String,dynamic> j)=>Proc(j['ProcessName']?.toString()??'Inconnu',int.tryParse(j['Id'].toString())??0,((j['WorkingSet64'] as num?)?.toDouble()??0)/1048576,(j['CPU'] as num?)?.toDouble()??0);
+ Proc(this.name,this.pid,this.memory,this.cpuTime,{this.cpuPercent=0});
+ final String name;
+ final int pid;
+ final double memory,cpuTime,cpuPercent;
+ factory Proc.fromJson(Map<String,dynamic> j)=>Proc(
+  j['ProcessName']?.toString()??'Inconnu',
+  int.tryParse(j['Id'].toString())??0,
+  ((j['WorkingSet64'] as num?)?.toDouble()??0)/1048576,
+  (j['CPU'] as num?)?.toDouble()??0,
+ );
+ Proc withCpuPercent(double value)=>Proc(name,pid,memory,cpuTime,cpuPercent:value);
 }
 class WinMonitor{
  static const ps=r'''
@@ -49,10 +57,13 @@ $received=(Get-NetAdapterStatistics -ErrorAction SilentlyContinue|Measure-Object
   return Snapshot.fromJson(jsonDecode(r.stdout.toString()) as Map<String,dynamic>);
  }
  Future<List<Proc>> processes()async{
-  const script=r'Get-Process|Sort-Object WorkingSet64 -Descending|Select-Object -First 100 ProcessName,Id,CPU,WorkingSet64|ConvertTo-Json -Compress';
-  final r=await Process.run('powershell.exe',['-NoProfile','-NonInteractive','-Command',script]);
-  if(r.exitCode!=0)throw Exception('Lecture des processus impossible.');
-  final value=jsonDecode(r.stdout.toString());final list=value is List?value:[value];
+  const script=r"@(Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object ProcessName,Id,CPU,WorkingSet64) | ConvertTo-Json -Compress";
+  final r=await Process.run('powershell.exe',['-NoProfile','-NonInteractive','-Command',script]).timeout(const Duration(seconds:20));
+  if(r.exitCode!=0)throw Exception('Lecture des processus impossible : ${r.stderr}');
+  final output=r.stdout.toString().trim();
+  if(output.isEmpty)return <Proc>[];
+  final value=jsonDecode(output);
+  final list=value is List?value:[value];
   return list.whereType<Map<String,dynamic>>().map(Proc.fromJson).toList();
  }
 }
@@ -151,14 +162,59 @@ class HistoryPainter extends CustomPainter{
 
 class HomePage extends StatefulWidget{const HomePage({super.key});@override State<HomePage> createState()=>_HomePageState();}
 class _HomePageState extends State<HomePage>{
- final monitor=WinMonitor(),updater=Updater();int page=0;Snapshot? data;List<Proc> procs=[];String? error;bool updating=false;final List<double> cpuHistory=[];final List<double> ramHistory=[];int updateReceived=0,updateTotal=0;String updateStatus='';
+ final monitor=WinMonitor(),updater=Updater();
+ int page=0;
+ Snapshot? data;
+ List<Proc> procs=[];
+ String? error;
+ bool updating=false;
+ bool processesLoading=false;
+ String? processError;
+ String processQuery='';
+ String processSort='CPU';
+ bool processDescending=true;
+ final Map<int,double> _previousCpuTimes={};
+ DateTime? _lastProcessSample;
+ final List<double> cpuHistory=[];
+ final List<double> ramHistory=[];
+ int updateReceived=0,updateTotal=0;
+ String updateStatus='';
  @override void initState(){super.initState();refresh();Future.delayed(const Duration(seconds:3),checkUpdate);}
  Future<void> refresh()async{
   try{final v=await monitor.read();if(!mounted)return;setState((){data=v;error=null;cpuHistory.add(v.cpu);ramHistory.add(v.ram);if(cpuHistory.length>36)cpuHistory.removeAt(0);if(ramHistory.length>36)ramHistory.removeAt(0);});if(page==1)await loadProcesses();}
   catch(e){if(mounted)setState(()=>error=e.toString());}
   if(mounted)Future.delayed(const Duration(seconds:3),refresh);
  }
- Future<void> loadProcesses()async{try{final p=await monitor.processes();if(mounted)setState(()=>procs=p);}catch(_){}}
+ Future<void> loadProcesses()async{
+  if(processesLoading||!Platform.isWindows)return;
+  processesLoading=true;
+  try{
+   final raw=await monitor.processes();
+   final now=DateTime.now();
+   final elapsed=_lastProcessSample==null?0.0:now.difference(_lastProcessSample!).inMicroseconds/1000000;
+   final cores=Platform.numberOfProcessors;
+   final nextCpuTimes=<int,double>{};
+   final measured=raw.map((p){
+    final previous=_previousCpuTimes[p.pid];
+    final percent=previous==null||elapsed<=0?0.0:((p.cpuTime-previous).clamp(0.0,double.infinity)/elapsed/cores*100).clamp(0.0,100.0);
+    nextCpuTimes[p.pid]=p.cpuTime;
+    return p.withCpuPercent(percent);
+   }).toList();
+   _previousCpuTimes
+    ..clear()
+    ..addAll(nextCpuTimes);
+   _lastProcessSample=now;
+   if(mounted)setState((){
+    procs=measured;
+    processError=null;
+   });
+  }catch(e){
+   if(mounted)setState(()=>processError=e.toString());
+  }finally{
+   processesLoading=false;
+   if(mounted)setState((){});
+  }
+ }
  Future<void> checkUpdate()async{
   if(updating||!Platform.isWindows)return;
   setState(()=>updating=true);
@@ -216,9 +272,22 @@ class _HomePageState extends State<HomePage>{
   if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(r.exitCode==0?'Profil activé.':'Windows n’a pas pu activer ce profil.')));
  }
  Future<void> stop(Proc p)async{
-  if(!await confirm('Terminer '+p.name,'Forcer la fermeture du processus PID '+p.pid.toString()+' ? Les données non enregistrées peuvent être perdues.'))return;
-  final r=await Process.run('taskkill.exe',['/PID',p.pid.toString(),'/T','/F']);
-  if(r.exitCode!=0&&mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(r.stderr.toString())));
+  if(p.pid==0||p.pid==4||p.pid==pid){
+   ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Ce processus système ou Performance ne peut pas être arrêté ici.')));
+   return;
+  }
+  if(!await confirm('Terminer '+p.name,'Fermer le processus PID '+p.pid.toString()+' ? Les données non enregistrées peuvent être perdues.'))return;
+  try{
+   final r=await Process.run('taskkill.exe',['/PID',p.pid.toString(),'/F']);
+   if(r.exitCode!=0){
+    final detail=r.stderr.toString().trim().isEmpty?r.stdout.toString().trim():r.stderr.toString().trim();
+    if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(detail.isEmpty?'Windows n’a pas pu arrêter ce processus.':detail)));
+   }else if(mounted){
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(p.name+' a été arrêté.')));
+   }
+  }catch(e){
+   if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Impossible d’arrêter le processus : $e')));
+  }
   await loadProcesses();
  }
  @override Widget build(BuildContext context)=>Scaffold(body:Row(children:[
@@ -288,13 +357,107 @@ class _HomePageState extends State<HomePage>{
   const Spacer(),Text(value,style:const TextStyle(fontSize:25,fontWeight:FontWeight.w800,letterSpacing:-.5)),Text(detail,style:const TextStyle(color:muted,fontSize:10),maxLines:1,overflow:TextOverflow.ellipsis),
   const SizedBox(height:11),ClipRRect(borderRadius:BorderRadius.circular(9),child:LinearProgressIndicator(value:pct.clamp(0,100)/100,minHeight:5,color:color,backgroundColor:const Color(0xFF252C3B)))
  ]));
- Widget processPage()=>Padding(padding:const EdgeInsets.all(28),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-  const Text('Processus',style:TextStyle(fontSize:28,fontWeight:FontWeight.w800)),const Text('Applications et processus Windows actifs',style:TextStyle(color:muted)),
-  Align(alignment:Alignment.centerRight,child:IconButton(onPressed:loadProcesses,icon:const Icon(Icons.refresh))),
-  Expanded(child:Card(child:ListView.separated(itemCount:procs.length,separatorBuilder:(_,__)=>const Divider(height:1),itemBuilder:(c,i){
-   final p=procs[i];return ListTile(leading:const Icon(Icons.memory,color:purple),title:Text(p.name),subtitle:Text('PID '+p.pid.toString()+' · CPU '+p.cpu.toStringAsFixed(1)+' s'),trailing:Row(mainAxisSize:MainAxisSize.min,children:[Text(p.memory.toStringAsFixed(0)+' Mo',style:const TextStyle(color:muted)),IconButton(onPressed:()=>stop(p),icon:const Icon(Icons.stop_circle_outlined,color:Colors.orange))]));
-  })))
- ]));
+ Widget processPage(){
+  final query=processQuery.trim().toLowerCase();
+  final filtered=procs.where((p)=>p.name.toLowerCase().contains(query)||p.pid.toString().contains(query)).toList();
+  filtered.sort((a,b){
+   final result=switch(processSort){
+    'RAM'=>a.memory.compareTo(b.memory),
+    'Nom'=>a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+    _=>a.cpuPercent.compareTo(b.cpuPercent),
+   };
+   return processDescending?-result:result;
+  });
+  final memoryTotal=procs.fold<double>(0,(sum,p)=>sum+p.memory);
+  return Padding(padding:const EdgeInsets.fromLTRB(28,26,28,24),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+   Row(children:[
+    const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+     Text('Gestionnaire de processus',style:TextStyle(fontSize:27,fontWeight:FontWeight.w800)),
+     SizedBox(height:4),
+     Text('Surveille et gère les applications actives de Windows',style:TextStyle(color:muted,fontSize:12))
+    ])),
+    IconButton(tooltip:'Actualiser',onPressed:processesLoading?null:loadProcesses,icon:processesLoading?const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.refresh_rounded))
+   ]),
+   const SizedBox(height:18),
+   Row(children:[
+    Expanded(child:processStat(Icons.apps,'PROCESSUS',procs.length.toString(),'En cours')),
+    const SizedBox(width:10),
+    Expanded(child:processStat(Icons.memory,'MÉMOIRE',memoryTotal.toStringAsFixed(0)+' Mo','Utilisée par les processus')),
+    const SizedBox(width:10),
+    Expanded(child:processStat(Icons.speed,'PROCESSEURS',Platform.numberOfProcessors.toString(),'Cœurs logiques'))
+   ]),
+   const SizedBox(height:16),
+   Row(children:[
+    Expanded(child:TextField(
+     onChanged:(v)=>setState(()=>processQuery=v),
+     decoration:InputDecoration(
+      hintText:'Rechercher une application ou un PID…',
+      prefixIcon:const Icon(Icons.search_rounded),
+      filled:true,fillColor:panel,
+      contentPadding:const EdgeInsets.symmetric(vertical:13),
+      border:OutlineInputBorder(borderRadius:BorderRadius.circular(13),borderSide:BorderSide.none),
+      suffixIcon:processQuery.isEmpty?null:IconButton(onPressed:()=>setState(()=>processQuery=''),icon:const Icon(Icons.close))
+     )
+    )),
+    const SizedBox(width:10),
+    Container(padding:const EdgeInsets.symmetric(horizontal:10),decoration:BoxDecoration(color:panel,borderRadius:BorderRadius.circular(12),border:Border.all(color:const Color(0xFF252D40))),child:DropdownButtonHideUnderline(child:DropdownButton<String>(
+     value:processSort,
+     borderRadius:BorderRadius.circular(12),
+     items:const[
+      DropdownMenuItem(value:'CPU',child:Text('CPU')),
+      DropdownMenuItem(value:'RAM',child:Text('RAM')),
+      DropdownMenuItem(value:'Nom',child:Text('Nom')),
+     ],
+     onChanged:(v){if(v!=null)setState(()=>processSort=v);}
+    ))),
+    IconButton(tooltip:processDescending?'Ordre décroissant':'Ordre croissant',onPressed:()=>setState(()=>processDescending=!processDescending),icon:Icon(processDescending?Icons.south_rounded:Icons.north_rounded))
+   ]),
+   const SizedBox(height:12),
+   Row(children:[
+    const Expanded(child:Text('APPLICATION / PID',style:TextStyle(color:muted,fontSize:10,fontWeight:FontWeight.w800,letterSpacing:.7))),
+    SizedBox(width:78,child:Text('CPU',textAlign:TextAlign.right,style:TextStyle(color:muted,fontSize:10,fontWeight:FontWeight.w800))),
+    SizedBox(width:90,child:Text('RAM',textAlign:TextAlign.right,style:TextStyle(color:muted,fontSize:10,fontWeight:FontWeight.w800))),
+    SizedBox(width:54,child:Text('ACTION',textAlign:TextAlign.center,style:TextStyle(color:muted,fontSize:10,fontWeight:FontWeight.w800)))
+   ]),
+   const SizedBox(height:7),
+   if(processError!=null)Container(width:double.infinity,padding:const EdgeInsets.all(12),margin:const EdgeInsets.only(bottom:8),decoration:BoxDecoration(color:const Color(0xFF33251A),borderRadius:BorderRadius.circular(10)),child:Text('Erreur de lecture : $processError',style:const TextStyle(color:Colors.orange,fontSize:11))),
+   Expanded(child:Card(child:filtered.isEmpty?Center(child:Text(processesLoading?'Chargement des processus…':processQuery.isNotEmpty?'Aucun résultat pour « $processQuery »':'Aucun processus détecté.',style:const TextStyle(color:muted))):ListView.separated(
+    itemCount:filtered.length,
+    separatorBuilder:(_,__)=>const Divider(height:1,indent:14,endIndent:14),
+    itemBuilder:(context,index){
+     final p=filtered[index];
+     final protected=p.pid==0||p.pid==4||p.pid==pid;
+     return Padding(padding:const EdgeInsets.symmetric(horizontal:8,vertical:2),child:Row(children:[
+      Container(width:34,height:34,margin:const EdgeInsets.only(left:5,right:10),decoration:BoxDecoration(color:purple.withValues(alpha:.12),borderRadius:BorderRadius.circular(9)),child:const Icon(Icons.memory_rounded,color:purple,size:18)),
+      Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.center,children:[
+       Text(p.name,style:const TextStyle(fontWeight:FontWeight.w600,fontSize:12),maxLines:1,overflow:TextOverflow.ellipsis),
+       Text('PID ${p.pid}',style:const TextStyle(color:muted,fontSize:10))
+      ])),
+      SizedBox(width:78,child:Text(p.cpuPercent.toStringAsFixed(1)+'%',textAlign:TextAlign.right,style:TextStyle(color:p.cpuPercent>=50?Colors.orange:muted,fontSize:12,fontWeight:FontWeight.w600))),
+      SizedBox(width:90,child:Text(p.memory.toStringAsFixed(0)+' Mo',textAlign:TextAlign.right,style:const TextStyle(color:muted,fontSize:12))),
+      SizedBox(width:54,child:IconButton(
+       tooltip:protected?'Processus protégé':'Terminer le processus',
+       onPressed:protected?null:()=>stop(p),
+       icon:Icon(Icons.stop_circle_outlined,color:protected?muted:Colors.orange,size:20)
+      ))
+     ]));
+    }
+   )))
+  ]));
+ }
+ Widget processStat(IconData icon,String label,String value,String detail)=>Container(
+  padding:const EdgeInsets.symmetric(horizontal:13,vertical:12),
+  decoration:BoxDecoration(color:panel,borderRadius:BorderRadius.circular(13),border:Border.all(color:const Color(0xFF252D40))),
+  child:Row(children:[
+   Icon(icon,color:purple,size:20),const SizedBox(width:9),
+   Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Text(label,style:const TextStyle(color:muted,fontSize:9,fontWeight:FontWeight.w800,letterSpacing:.5)),
+    const SizedBox(height:3),
+    Text(value,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w800)),
+    Text(detail,style:const TextStyle(color:muted,fontSize:9),maxLines:1,overflow:TextOverflow.ellipsis)
+   ]))
+  ])
+ );
  Widget optimizerPage()=>ListView(padding:const EdgeInsets.all(28),children:[
   const Text('Optimisation',style:TextStyle(fontSize:28,fontWeight:FontWeight.w800)),const Text('Chaque action nécessite votre confirmation.',style:TextStyle(color:muted)),const SizedBox(height:22),
   action(Icons.cleaning_services,'Fichiers temporaires','Nettoyer le dossier temporaire du compte.','Nettoyer',cleanTemp),
