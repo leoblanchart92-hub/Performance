@@ -102,7 +102,7 @@ class Updater{
   final script=File('${temp.path}\\update.ps1');
   String psQuote(String s)=>"'"+s.replaceAll("'","''")+"'";
   await script.writeAsString('''
-$ErrorActionPreference = 'Stop'
+\$ErrorActionPreference = 'Stop'
 Wait-Process -Id ${pid} -ErrorAction SilentlyContinue
 Copy-Item -Path ${psQuote(extract.path+'\\*')} -Destination ${psQuote(appDir)} -Recurse -Force
 Start-Process -FilePath ${psQuote(exe)}
