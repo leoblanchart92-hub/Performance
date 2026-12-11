@@ -172,7 +172,7 @@ class _HomePageState extends State<HomePage>{
      content:const Text('La mise à jour sera téléchargée, installée puis Performance redémarrera automatiquement.'),
      actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Plus tard')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Mettre à jour'))]));
     if(yes==true&&mounted){
-     setState(()=>{updateReceived=0;updateTotal=0;updateStatus='Préparation du téléchargement…';});
+     setState((){updateReceived=0;updateTotal=0;updateStatus='Préparation du téléchargement…';});
      StateSetter? refreshDialog;
      showDialog<void>(context:context,barrierDismissible:false,builder:(dialogContext)=>PopScope(canPop:false,child:StatefulBuilder(builder:(context,setDialogState){
       refreshDialog=setDialogState;
@@ -194,7 +194,7 @@ class _HomePageState extends State<HomePage>{
      await Future.delayed(const Duration(milliseconds:150));
      try{
       await updater.install(u,
-       onProgress:(received,total){if(!mounted)return;setState(()=>{updateReceived=received;updateTotal=total;});refreshDialog?.call((){});},
+       onProgress:(received,total){if(!mounted)return;setState((){updateReceived=received;updateTotal=total;});refreshDialog?.call((){});},
        onStatus:(status){if(!mounted)return;setState(()=>updateStatus=status);refreshDialog?.call((){});});
      }catch(e){
       if(mounted){Navigator.of(context,rootNavigator:true).pop();ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Échec de la mise à jour : $e')));}
