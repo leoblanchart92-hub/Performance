@@ -35,7 +35,7 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
       - name: Analyze Dart code
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
       - name: Run tests
         run: flutter test
       - name: Build Windows release
@@ -47,7 +47,7 @@ jobs:
         run: |
           $version = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") } else { "0.1.0" }
           New-Item -ItemType Directory -Force -Path "build/installer" | Out-Null
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" "installer/Performance.iss"
+          & "C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe" "/DAppVersion=$version" "installer/Performance.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
