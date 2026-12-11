@@ -31,4 +31,4 @@ Name: "{group}\Performance"; Filename: "{app}\performance.exe"
 Name: "{autodesktop}\Performance"; Filename: "{app}\performance.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\performance.exe"; Description: "Lancer Performance"; Flags: postinstall nowait
+Filename: "{app}\performance.exe"; Description: "Lancer Performance"; Flags: postinstall nowait skipifsilent
