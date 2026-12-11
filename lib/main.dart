@@ -12,7 +12,7 @@ class PerformanceApp extends StatelessWidget{
  const PerformanceApp({super.key});
  @override Widget build(BuildContext context)=>MaterialApp(
   title:'Performance',debugShowCheckedModeBanner:false,
-  theme:ThemeData(useMaterial3:true,brightness:Brightness.dark,colorScheme:ColorScheme.fromSeed(seedColor:purple,brightness:Brightness.dark),scaffoldBackgroundColor:bg,fontFamily:'Segoe UI'),
+  theme:ThemeData(useMaterial3:true,brightness:Brightness.dark,colorScheme:ColorScheme.fromSeed(seedColor:purple,brightness:Brightness.dark),scaffoldBackgroundColor:bg,fontFamily:'Segoe UI',cardTheme:CardThemeData(color:panel,elevation:0,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),side:const BorderSide(color:Color(0xFF252D40)))),dividerColor:const Color(0xFF252D40),snackBarTheme:const SnackBarThemeData behavior:SnackBarBehavior.floating),
   home:const HomePage());
 }
 
@@ -113,12 +113,33 @@ Remove-Item -LiteralPath ${psQuote(temp.path)} -Recurse -Force -ErrorAction Sile
  }
 }
 
+class HistoryPainter extends CustomPainter{
+ HistoryPainter(this.values,this.color);
+ final List<double> values;final Color color;
+ @override void paint(Canvas canvas,Size size){
+  final grid=Paint()..color=const Color(0xFF293145)..strokeWidth=1;
+  for(var i=1;i<4;i++){final y=size.height*i/4;canvas.drawLine(Offset(0,y),Offset(size.width,y),grid);}
+  if(values.length<2)return;
+  final path=Path();
+  for(var i=0;i<values.length;i++){
+   final x=size.width*i/(values.length-1);
+   final y=size.height-(values[i].clamp(0,100)/100)*(size.height-5)-2;
+   if(i==0){path.moveTo(x,y);}else{path.lineTo(x,y);}
+  }
+  final line=Paint()..color=color..style=PaintingStyle.stroke..strokeWidth=2.4..strokeCap=StrokeCap.round..strokeJoin=StrokeJoin.round;
+  canvas.drawPath(path,line);
+  final fill=Path.from(path)..lineTo(size.width,size.height)..lineTo(0,size.height)..close();
+  canvas.drawPath(fill,Paint()..shader=LinearGradient(colors:[color.withValues(alpha:.25),color.withValues(alpha:.01)],begin:Alignment.topCenter,end:Alignment.bottomCenter).createShader(Offset.zero&size));
+ }
+ @override bool shouldRepaint(covariant HistoryPainter old)=>old.values!=values||old.color!=color;
+}
+
 class HomePage extends StatefulWidget{const HomePage({super.key});@override State<HomePage> createState()=>_HomePageState();}
 class _HomePageState extends State<HomePage>{
- final monitor=WinMonitor(),updater=Updater();int page=0;Snapshot? data;List<Proc> procs=[];String? error;bool updating=false;
+ final monitor=WinMonitor(),updater=Updater();int page=0;Snapshot? data;List<Proc> procs=[];String? error;bool updating=false;final List<double> cpuHistory=[];final List<double> ramHistory=[];
  @override void initState(){super.initState();refresh();Future.delayed(const Duration(seconds:3),checkUpdate);}
  Future<void> refresh()async{
-  try{final v=await monitor.read();if(!mounted)return;setState((){data=v;error=null;});if(page==1)await loadProcesses();}
+  try{final v=await monitor.read();if(!mounted)return;setState((){data=v;error=null;cpuHistory.add(v.cpu);ramHistory.add(v.ram);if(cpuHistory.length>36)cpuHistory.removeAt(0);if(ramHistory.length>36)ramHistory.removeAt(0);});if(page==1)await loadProcesses();}
   catch(e){if(mounted)setState(()=>error=e.toString());}
   if(mounted)Future.delayed(const Duration(seconds:3),refresh);
  }
@@ -162,25 +183,63 @@ class _HomePageState extends State<HomePage>{
  ]));
  Widget dashboard(){
   final s=data;
-  return ListView(padding:const EdgeInsets.all(28),children:[
-   const Text('Vue générale',style:TextStyle(fontSize:28,fontWeight:FontWeight.w800)),const Text('Surveillance en direct de votre machine',style:TextStyle(color:muted)),const SizedBox(height:24),
-   if(error!=null)Text('Lecture Windows : '+error!,style:const TextStyle(color:Colors.orange)),
-   if(s==null)const Center(child:Padding(padding:EdgeInsets.all(40),child:CircularProgressIndicator())),
+  return ListView(padding:const EdgeInsets.fromLTRB(30,26,30,34),children:[
+   Row(children:[
+    Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+     const Text('Tableau de bord',style:TextStyle(fontSize:29,fontWeight:FontWeight.w800,letterSpacing:-.7)),
+     const SizedBox(height:5),const Text('Vue d’ensemble de votre système en temps réel',style:TextStyle(color:muted,fontSize:13))
+    ])),
+    Container(padding:const EdgeInsets.symmetric(horizontal:13,vertical:9),decoration:BoxDecoration(color:const Color(0xFF142B25),borderRadius:BorderRadius.circular(30),border:Border.all(color:const Color(0xFF245541))),child:const Row(children:[Icon(Icons.circle,size:8,color:Color(0xFF45D69A)),SizedBox(width:8),Text('SURVEILLANCE ACTIVE',style:TextStyle(color:Color(0xFF75E2B2),fontSize:10,fontWeight:FontWeight.bold,letterSpacing:.5))])),
+    const SizedBox(width:12),
+    IconButton.tooltip(message:'Actualiser',onPressed:refresh,icon:const Icon(Icons.refresh_rounded))
+   ]),
+   const SizedBox(height:24),
+   if(error!=null)Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:const Color(0xFF33251A),borderRadius:BorderRadius.circular(12)),child:Text('Lecture Windows : $error',style:const TextStyle(color:Colors.orange))),
+   if(s==null)const Center(child:Padding(padding:EdgeInsets.all(50),child:CircularProgressIndicator())),
    if(s!=null)...[
-    GridView.count(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),crossAxisCount:2,crossAxisSpacing:16,mainAxisSpacing:16,childAspectRatio:2.1,children:[
-     metric('PROCESSEUR',s.cpu.toStringAsFixed(0)+'%','Charge CPU',s.cpu,purple,Icons.memory),
-     metric('MÉMOIRE VIVE',s.ram.toStringAsFixed(0)+'%',s.used.toStringAsFixed(0)+' / '+s.total.toStringAsFixed(0)+' Mo',s.ram,Colors.cyan,Icons.storage),
-     metric('STOCKAGE C:',s.disk.toStringAsFixed(0)+'%',s.diskUsed.toStringAsFixed(1)+' / '+s.diskTotal.toStringAsFixed(1)+' Go',s.disk,Colors.green,Icons.disc_full),
-     metric('RÉSEAU CUMULÉ','↓ '+s.received.toStringAsFixed(1)+' Mo','↑ '+s.sent.toStringAsFixed(1)+' Mo envoyés',0,Colors.orange,Icons.wifi)]),
-    const SizedBox(height:16),panelBox(Row(children:[const Icon(Icons.developer_board,color:purple,size:26),const SizedBox(width:12),const Text('CARTE GRAPHIQUE',style:TextStyle(color:muted,fontSize:11,fontWeight:FontWeight.bold)),const Spacer(),Flexible(child:Text(s.gpu,textAlign:TextAlign.end))])),
-    const SizedBox(height:12),const Text('La charge GPU et les températures nécessitent une intégration spécifique aux pilotes ; elles ne sont pas simulées.',style:TextStyle(color:muted,fontSize:11))
+    Container(padding:const EdgeInsets.all(22),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xFF211A39),Color(0xFF171D30),Color(0xFF131A28)],begin:Alignment.topLeft,end:Alignment.bottomRight),borderRadius:BorderRadius.circular(20),border:Border.all(color:const Color(0xFF45356B))),child:Row(children:[
+     Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Text('ÉTAT DE VOTRE PC',style:TextStyle(color:Color(0xFFC1A8FF),fontSize:10,fontWeight:FontWeight.w800,letterSpacing:1.2)),
+      const SizedBox(height:9),const Text('Tout est sous contrôle.',style:TextStyle(fontSize:21,fontWeight:FontWeight.w800)),
+      const SizedBox(height:5),Text('Votre système est surveillé automatiquement. Dernière mesure à l’instant.',style:TextStyle(color:Colors.white.withValues(alpha:.68),fontSize:12))
+     ])),
+     Container(width:64,height:64,decoration:BoxDecoration(color:purple.withValues(alpha:.16),shape:BoxShape.circle,border:Border.all(color:purple.withValues(alpha:.45))),child:const Icon(Icons.speed_rounded,color:Color(0xFFC6AEFF),size:32))
+    ])),
+    const SizedBox(height:19),
+    Row(children:[const Text('Performances',style:TextStyle(fontSize:17,fontWeight:FontWeight.w800)),const Spacer(),Text('Actualisation toutes les 3 secondes',style:TextStyle(color:muted,fontSize:10))]),
+    const SizedBox(height:12),
+    GridView.count(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),crossAxisCount:2,crossAxisSpacing:14,mainAxisSpacing:14,childAspectRatio:2.05,children:[
+     metric('PROCESSEUR',s.cpu.toStringAsFixed(0)+'%','Utilisation actuelle',s.cpu,purple,Icons.memory_rounded),
+     metric('MÉMOIRE VIVE',s.ram.toStringAsFixed(0)+'%',s.used.toStringAsFixed(0)+' / '+s.total.toStringAsFixed(0)+' Mo utilisés',s.ram,Colors.cyan,Icons.storage_rounded),
+     metric('STOCKAGE C:',s.disk.toStringAsFixed(0)+'%',s.diskUsed.toStringAsFixed(1)+' / '+s.diskTotal.toStringAsFixed(1)+' Go utilisés',s.disk,Colors.green,Icons.disc_full_rounded),
+     metric('RÉSEAU CUMULÉ','↓ '+s.received.toStringAsFixed(1)+' Mo','↑ '+s.sent.toStringAsFixed(1)+' Mo envoyés',0,Colors.orange,Icons.wifi_rounded)
+    ]),
+    const SizedBox(height:22),
+    Row(children:[
+     Expanded(child:chartPanel('Charge processeur',cpuHistory,purple,s.cpu)),
+     const SizedBox(width:14),
+     Expanded(child:chartPanel('Mémoire vive',ramHistory,Colors.cyan,s.ram))
+    ]),
+    const SizedBox(height:18),
+    Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(color:panel,borderRadius:BorderRadius.circular(16),border:Border.all(color:const Color(0xFF252D40))),child:Row(children:[
+     Container(width:42,height:42,decoration:BoxDecoration(color:purple.withValues(alpha:.13),borderRadius:BorderRadius.circular(12)),child:const Icon(Icons.developer_board_rounded,color:purple)),
+     const SizedBox(width:13),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Carte graphique',style:TextStyle(color:muted,fontSize:11,fontWeight:FontWeight.bold)),const SizedBox(height:4),Text(s.gpu,style:const TextStyle(fontWeight:FontWeight.w600),maxLines:2,overflow:TextOverflow.ellipsis)])),
+     const Text('GPU',style:TextStyle(color:muted,fontSize:10,fontWeight:FontWeight.bold))
+    ])),
+    const SizedBox(height:12),
+    const Text('Les températures et la charge GPU seront affichées lorsqu’une lecture fiable des capteurs sera intégrée. Aucune valeur n’est simulée.',style:TextStyle(color:muted,fontSize:10))
    ]
   ]);
  }
- Widget metric(String title,String value,String detail,double pct,Color color,IconData icon)=>panelBox(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-  Row(children:[Icon(icon,color:color,size:18),const SizedBox(width:8),Text(title,style:const TextStyle(color:muted,fontSize:10,fontWeight:FontWeight.bold))]),
-  const Spacer(),Text(value,style:const TextStyle(fontSize:27,fontWeight:FontWeight.w800)),Text(detail,style:const TextStyle(color:muted,fontSize:11),maxLines:1,overflow:TextOverflow.ellipsis),
-  const SizedBox(height:10),ClipRRect(borderRadius:BorderRadius.circular(9),child:LinearProgressIndicator(value:pct.clamp(0,100)/100,minHeight:5,color:color,backgroundColor:const Color(0xFF252C3B)))
+ Widget chartPanel(String title,List<double> values,Color color,double current)=>Container(padding:const EdgeInsets.fromLTRB(16,15,16,12),decoration:BoxDecoration(color:panel,borderRadius:BorderRadius.circular(16),border:Border.all(color:const Color(0xFF252D40))),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+  Text(title,style:const TextStyle(color:muted,fontSize:11,fontWeight:FontWeight.bold)),
+  const SizedBox(height:5),Text(current.toStringAsFixed(0)+'%',style:TextStyle(color:color,fontSize:22,fontWeight:FontWeight.w800)),
+  const SizedBox(height:10),SizedBox(height:62,width:double.infinity,child:CustomPaint(painter:HistoryPainter(values,color)))
+ ]));
+ Widget metric(String title,String value,String detail,double pct,Color color,IconData icon)=>Container(padding:const EdgeInsets.all(17),decoration:BoxDecoration(color:panel,borderRadius:BorderRadius.circular(16),border:Border.all(color:const Color(0xFF252D40))),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+  Row(children:[Container(width:31,height:31,decoration:BoxDecoration(color:color.withValues(alpha:.13),borderRadius:BorderRadius.circular(9)),child:Icon(icon,color:color,size:17)),const SizedBox(width:9),Expanded(child:Text(title,style:const TextStyle(color:muted,fontSize:10,fontWeight:FontWeight.w800,letterSpacing:.5),maxLines:1,overflow:TextOverflow.ellipsis))]),
+  const Spacer(),Text(value,style:const TextStyle(fontSize:25,fontWeight:FontWeight.w800,letterSpacing:-.5)),Text(detail,style:const TextStyle(color:muted,fontSize:10),maxLines:1,overflow:TextOverflow.ellipsis),
+  const SizedBox(height:11),ClipRRect(borderRadius:BorderRadius.circular(9),child:LinearProgressIndicator(value:pct.clamp(0,100)/100,minHeight:5,color:color,backgroundColor:const Color(0xFF252C3B)))
  ]));
  Widget processPage()=>Padding(padding:const EdgeInsets.all(28),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
   const Text('Processus',style:TextStyle(fontSize:28,fontWeight:FontWeight.w800)),const Text('Applications et processus Windows actifs',style:TextStyle(color:muted)),
