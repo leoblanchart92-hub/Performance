@@ -112,7 +112,7 @@ class _HomePageState extends State<HomePage>{
  Future<bool> confirm(String title,String message)async=>await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:Text(title),content:Text(message),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Annuler')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Confirmer'))]))??false;
  Future<void> cleanTemp()async{
   if(!await confirm('Nettoyage temporaire','Supprimer les éléments accessibles dans le dossier temporaire du compte ? Les fichiers verrouillés seront ignorés.'))return;
-  var count=0;await for(final e in Directory.systemTemp.list(followLinks:false)){try{await e.delete(recursive:true);count++;}on FileSystemException{}}
+  var count=0;final cutoff=DateTime.now().subtract(const Duration(days:1));await for(final e in Directory.systemTemp.list(followLinks:false)){try{if(e is File && (await e.stat()).modified.isBefore(cutoff)){await e.delete();count++;}}on FileSystemException{}}
   if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(count.toString()+' éléments supprimés.')));
  }
  Future<void> highPerf()async{
