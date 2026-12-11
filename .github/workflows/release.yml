@@ -2,6 +2,9 @@ name: Build and release Performance
 
 on:
   push:
+    branches:
+      - "main"
+      - "feature/performance-desktop"
     tags:
       - "v*"
   workflow_dispatch:
