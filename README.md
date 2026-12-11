@@ -8,15 +8,15 @@ Application desktop Windows construite avec Flutter et Dart : monitoring local, 
 3. Lancer avec flutter run -d windows.
 
 ## Compilation automatisee
-Le workflow .github/workflows/release.yml compile sur un runner Windows GitHub Actions.
-- Un push de tag v* declenche l'analyse Dart, les tests, la compilation Flutter Windows et la creation de l'installateur Inno Setup.
-- L'installateur Performance-Setup.exe est publie dans une GitHub Release.
-- workflow_dispatch lance une compilation manuelle et fournit un artefact dans Actions.
-
-Pour publier une version, mettre a jour la version dans pubspec.yaml, pousser les commits, puis pousser un tag correspondant, par exemple v0.1.1.
+Le workflow .github/workflows/release.yml compile sur un runner Windows GitHub Actions a chaque push sur main.
+- Analyse Dart, tests et compilation Flutter Windows.
+- Creation de Performance-Setup.exe (installateur Inno Setup).
+- Creation de Performance-Portable.zip (application autonome, sans installation).
+- Les deux fichiers sont publies dans une nouvelle GitHub Release sur main.
+- workflow_dispatch lance aussi une compilation manuelle ; les fichiers sont disponibles dans les artefacts Actions.
 
 ## Mises a jour
-L'application interroge la derniere GitHub Release, compare le tag a la version installee, puis propose de telecharger et lancer l'installateur. L'installation est explicite et demande confirmation. La release doit contenir l'asset Performance-Setup.exe.
+L'application interroge la derniere GitHub Release et compare les versions. Une installation Setup telecharge Performance-Setup.exe ; une version portable telecharge Performance-Portable.zip, ferme l'application, remplace ses fichiers puis la relance. La mise a jour demande confirmation.
 
 ## Fonctionnalites
 - Interface gaming sombre Flutter.
