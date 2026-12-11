@@ -82,34 +82,49 @@ class Updater{
   for(var i=0;i<(x.length>y.length?x.length:y.length);i++){final l=i<x.length?x[i]:0,r=i<y.length?y[i]:0;if(l!=r)return l>r;}
   return false;
  }
- Future<void> install(UpdateInfo u)async{
-  final r=await http.get(Uri.parse(u.url)).timeout(const Duration(minutes:5));
-  if(r.statusCode!=200)throw Exception('Téléchargement impossible.');
-  if(!u.portable){
-   final f=File(Directory.systemTemp.path+Platform.pathSeparator+'Performance-Setup-'+u.version+'.exe');
-   await f.writeAsBytes(r.bodyBytes,flush:true);
-   await Process.start(f.path,['/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'],mode:ProcessStartMode.detached);
-   exit(0);
-  }
+ Future<void> install(UpdateInfo u,{required void Function(int received,int total) onProgress,required void Function(String status) onStatus})async{
+  final client=http.Client();
   final temp=Directory.systemTemp.createTempSync('performance-update-');
-  final zip=File('${temp.path}\\Performance-Portable.zip');
-  await zip.writeAsBytes(r.bodyBytes,flush:true);
-  final extract=Directory('${temp.path}\\extracted')..createSync();
-  final result=await Process.run('powershell.exe',['-NoProfile','-NonInteractive','-Command','Expand-Archive -LiteralPath "${zip.path}" -DestinationPath "${extract.path}" -Force']);
-  if(result.exitCode!=0)throw Exception('Extraction de la mise à jour impossible : ${result.stderr}');
-  final appDir=File(Platform.resolvedExecutable).parent.path;
-  final exe=Platform.resolvedExecutable;
-  final script=File('${temp.path}\\update.ps1');
-  String psQuote(String s)=>"'"+s.replaceAll("'","''")+"'";
-  await script.writeAsString('''
+  try{
+   onStatus('Connexion à GitHub…');
+   final request=http.Request('GET',Uri.parse(u.url));
+   final response=await client.send(request).timeout(const Duration(seconds:30));
+   if(response.statusCode!=200)throw Exception('Téléchargement impossible (HTTP ${response.statusCode}).');
+   final total=response.contentLength??0;
+   final filename=u.portable?'Performance-Portable.zip':'Performance-Setup-${u.version}.exe';
+   final file=File('${temp.path}\\$filename');
+   final sink=file.openWrite();
+   var received=0;
+   try{
+    await for(final chunk in response.stream.timeout(const Duration(minutes:2))){
+     sink.add(chunk);received+=chunk.length;onProgress(received,total);
+    }
+   }finally{await sink.close();}
+   client.close();
+   onStatus('Téléchargement terminé. Préparation de l’installation…');
+   if(!u.portable){
+    onStatus('Fermeture de Performance et installation de la nouvelle version…');
+    await Process.start(file.path,['/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'],mode:ProcessStartMode.detached);
+    exit(0);
+   }
+   final extract=Directory('${temp.path}\\extracted')..createSync();
+   final result=await Process.run('powershell.exe',['-NoProfile','-NonInteractive','-Command','Expand-Archive -LiteralPath "${file.path}" -DestinationPath "${extract.path}" -Force']);
+   if(result.exitCode!=0)throw Exception('Extraction de la mise à jour impossible : ${result.stderr}');
+   onStatus('Remplacement des fichiers et redémarrage de Performance…');
+   final appDir=File(Platform.resolvedExecutable).parent.path;
+   final exe=Platform.resolvedExecutable;
+   final script=File('${temp.path}\\update.ps1');
+   String psQuote(String s)=>"'"+s.replaceAll("'","''")+"'";
+   await script.writeAsString('''
 \$ErrorActionPreference = 'Stop'
 Wait-Process -Id ${pid} -ErrorAction SilentlyContinue
 Copy-Item -Path ${psQuote(extract.path+'\\*')} -Destination ${psQuote(appDir)} -Recurse -Force
 Start-Process -FilePath ${psQuote(exe)}
 Remove-Item -LiteralPath ${psQuote(temp.path)} -Recurse -Force -ErrorAction SilentlyContinue
 ''');
-  await Process.start('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',script.path],mode:ProcessStartMode.detached);
-  exit(0);
+   await Process.start('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',script.path],mode:ProcessStartMode.detached);
+   exit(0);
+  }catch(_){client.close();try{if(await temp.exists())await temp.delete(recursive:true);}catch(_){}rethrow;}
  }
 }
 
@@ -136,7 +151,7 @@ class HistoryPainter extends CustomPainter{
 
 class HomePage extends StatefulWidget{const HomePage({super.key});@override State<HomePage> createState()=>_HomePageState();}
 class _HomePageState extends State<HomePage>{
- final monitor=WinMonitor(),updater=Updater();int page=0;Snapshot? data;List<Proc> procs=[];String? error;bool updating=false;final List<double> cpuHistory=[];final List<double> ramHistory=[];
+ final monitor=WinMonitor(),updater=Updater();int page=0;Snapshot? data;List<Proc> procs=[];String? error;bool updating=false;final List<double> cpuHistory=[];final List<double> ramHistory=[];int updateReceived=0,updateTotal=0;String updateStatus='';
  @override void initState(){super.initState();refresh();Future.delayed(const Duration(seconds:3),checkUpdate);}
  Future<void> refresh()async{
   try{final v=await monitor.read();if(!mounted)return;setState((){data=v;error=null;cpuHistory.add(v.cpu);ramHistory.add(v.ram);if(cpuHistory.length>36)cpuHistory.removeAt(0);if(ramHistory.length>36)ramHistory.removeAt(0);});if(page==1)await loadProcesses();}
@@ -145,14 +160,46 @@ class _HomePageState extends State<HomePage>{
  }
  Future<void> loadProcesses()async{try{final p=await monitor.processes();if(mounted)setState(()=>procs=p);}catch(_){}}
  Future<void> checkUpdate()async{
-  if(updating||!Platform.isWindows)return;setState(()=>updating=true);
+  if(updating||!Platform.isWindows)return;
+  setState(()=>updating=true);
   try{
    final u=await updater.check();
    if(!mounted)return;
    if(u==null){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Performance est à jour.')));}
    else{
-    final yes=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:Text('Version '+u.version+' disponible'),content:const Text('Télécharger et installer la mise à jour ? Performance va se fermer pendant l’installation.'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Plus tard')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Mettre à jour'))]));
-    if(yes==true)await updater.install(u);
+    final yes=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(
+     title:Text('Version ${u.version} disponible'),
+     content:const Text('La mise à jour sera téléchargée, installée puis Performance redémarrera automatiquement.'),
+     actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Plus tard')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Mettre à jour'))]));
+    if(yes==true&&mounted){
+     setState(()=>{updateReceived=0;updateTotal=0;updateStatus='Préparation du téléchargement…';});
+     StateSetter? refreshDialog;
+     showDialog<void>(context:context,barrierDismissible:false,builder:(dialogContext)=>PopScope(canPop:false,child:StatefulBuilder(builder:(context,setDialogState){
+      refreshDialog=setDialogState;
+      final percent=updateTotal>0?(updateReceived/updateTotal).clamp(0.0,1.0):null;
+      final receivedMb=(updateReceived/1048576).toStringAsFixed(1);
+      final totalMb=updateTotal>0?(updateTotal/1048576).toStringAsFixed(1):'—';
+      return AlertDialog(
+       title:const Row(children:[Icon(Icons.system_update_alt_rounded,color:purple),SizedBox(width:10),Text('Mise à jour en cours')]),
+       content:SizedBox(width:390,child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text(updateStatus,style:const TextStyle(fontSize:13)),
+        const SizedBox(height:18),
+        ClipRRect(borderRadius:BorderRadius.circular(20),child:LinearProgressIndicator(value:percent,minHeight:9,backgroundColor:const Color(0xFF293145),color:purple)),
+        const SizedBox(height:10),
+        Row(children:[Text(updateTotal>0?(percent!*100).toStringAsFixed(0)+'%':'En cours…',style:const TextStyle(fontWeight:FontWeight.bold)),const Spacer(),Text('$receivedMb / $totalMb Mo',style:const TextStyle(color:muted,fontSize:12))]),
+        const SizedBox(height:12),
+        const Text('Ne fermez pas votre ordinateur. L’application va se fermer puis se relancer avec la nouvelle version.',style:TextStyle(color:muted,fontSize:11))
+       ])));
+     })));
+     await Future.delayed(const Duration(milliseconds:150));
+     try{
+      await updater.install(u,
+       onProgress:(received,total){if(!mounted)return;setState(()=>{updateReceived=received;updateTotal=total;});refreshDialog?.call((){});},
+       onStatus:(status){if(!mounted)return;setState(()=>updateStatus=status);refreshDialog?.call((){});});
+     }catch(e){
+      if(mounted){Navigator.of(context,rootNavigator:true).pop();ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Échec de la mise à jour : $e')));}
+     }
+    }
    }
   }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Mise à jour : '+e.toString())));}
   finally{if(mounted)setState(()=>updating=false);}
