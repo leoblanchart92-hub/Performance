@@ -196,7 +196,7 @@ class _HomePageState extends State<HomePage>{
    final nextCpuTimes=<int,double>{};
    final measured=raw.map((p){
     final previous=_previousCpuTimes[p.pid];
-    final percent=previous==null||elapsed<=0?0.0:((p.cpuTime-previous).clamp(0.0,double.infinity)/elapsed/cores*100).clamp(0.0,100.0);
+    final percent=previous==null||elapsed<=0?0.0:((p.cpuTime-previous).clamp(0.0,double.infinity)/elapsed/cores*100).clamp(0.0,100.0).toDouble();
     nextCpuTimes[p.pid]=p.cpuTime;
     return p.withCpuPercent(percent);
    }).toList();
