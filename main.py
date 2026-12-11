@@ -192,7 +192,11 @@ class Dashboard(QWidget):
         self.disk.update_metric(disk_text, disk_detail, disk_pct)
         self.net.update_metric(f"↓ {fmt_bytes(down)}/s", f"↑ {fmt_bytes(up)}/s", min(down / (10 * 1024 * 1024) * 100, 100))
         self.system_info.setText(f"{psutil.cpu_count(logical=False) or '?'} coeurs physiques")
-        self.system_detail.setText(f"{psutil.cpu_count(logical=True) or '?'} threads logiques · {psutil.boot_time():.0f} (demarrage)")
+        uptime_seconds = max(0, int(time.time() - psutil.boot_time()))
+        hours, remainder = divmod(uptime_seconds, 3600)
+        days, hours = divmod(hours, 24)
+        uptime = f"{days} j {hours} h" if days else f"{hours} h {remainder // 60} min"
+        self.system_detail.setText(f"{psutil.cpu_count(logical=True) or '?'} threads logiques · actif depuis {uptime}")
         gpu = self.app.read_gpu()
         if gpu:
             self.gpu_value.setText(gpu[0])
