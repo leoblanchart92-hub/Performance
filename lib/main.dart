@@ -120,12 +120,18 @@ class Updater{
     String psQuote(String s)=>"'"+s.replaceAll("'","''")+"'";
     await script.writeAsString('''
 \$ErrorActionPreference = 'Stop'
-Wait-Process -Id \${pid} -ErrorAction SilentlyContinue
-Copy-Item -Path \${psQuote(extract.path+'\\*')} -Destination \${psQuote(appDir)} -Recurse -Force
-if (-not (Test-Path -LiteralPath \${psQuote(exe)})) { throw 'Application executable missing after update.' }
-Start-Process -FilePath \${psQuote(exe)}
-Start-Sleep -Seconds 2
-Remove-Item -LiteralPath \${psQuote(temp.path)} -Recurse -Force -ErrorAction SilentlyContinue
+\$installer = \${psQuote(file.path)}
+\$app = \${psQuote(appExe)}
+try {
+  Wait-Process -Id \${pid} -ErrorAction SilentlyContinue
+  \$setup = Start-Process -FilePath \$installer -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS' -Verb RunAs -Wait -PassThru
+  if (\$setup.ExitCode -ne 0) { throw "Setup exited with code \$([int]\$setup.ExitCode)" }
+  if (-not (Test-Path -LiteralPath \$app)) { throw "Application executable not found: \$app" }
+  Start-Process -FilePath \$app
+} catch {
+  \$_.ToString() | Out-File -FilePath (Join-Path \$env:TEMP 'Performance-update-error.log') -Append -Encoding utf8
+  if (Test-Path -LiteralPath \$app) { Start-Process -FilePath \$app }
+}
 ''');
     await Process.start('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',script.path],mode:ProcessStartMode.detached);
     exit(0);
@@ -140,10 +146,12 @@ Remove-Item -LiteralPath \${psQuote(temp.path)} -Recurse -Force -ErrorAction Sil
    String psQuote(String s)=>"'"+s.replaceAll("'","''")+"'";
    await script.writeAsString('''
 \$ErrorActionPreference = 'Stop'
-Wait-Process -Id ${pid} -ErrorAction SilentlyContinue
-Copy-Item -Path ${psQuote(extract.path+'\\*')} -Destination ${psQuote(appDir)} -Recurse -Force
-Start-Process -FilePath ${psQuote(exe)}
-Remove-Item -LiteralPath ${psQuote(temp.path)} -Recurse -Force -ErrorAction SilentlyContinue
+Wait-Process -Id \${pid} -ErrorAction SilentlyContinue
+Copy-Item -Path \${psQuote(extract.path+'\\*')} -Destination \${psQuote(appDir)} -Recurse -Force
+if (-not (Test-Path -LiteralPath \${psQuote(exe)})) { throw 'Application executable missing after update.' }
+Start-Process -FilePath \${psQuote(exe)}
+Start-Sleep -Seconds 2
+Remove-Item -LiteralPath \${psQuote(temp.path)} -Recurse -Force -ErrorAction SilentlyContinue
 ''');
    await Process.start('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',script.path],mode:ProcessStartMode.detached);
    exit(0);
