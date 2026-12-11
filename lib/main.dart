@@ -114,8 +114,20 @@ class Updater{
    client.close();
    onStatus('Téléchargement terminé. Préparation de l’installation…');
    if(!u.portable){
-    onStatus('Fermeture de Performance et installation de la nouvelle version…');
-    await Process.start(file.path,['/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'],mode:ProcessStartMode.detached);
+    onStatus('Préparation de l’installation et du redémarrage…');
+    final appExe=Platform.resolvedExecutable;
+    final script=File('\${temp.path}\\install-and-restart.ps1');
+    String psQuote(String s)=>"'"+s.replaceAll("'","''")+"'";
+    await script.writeAsString('''
+\$ErrorActionPreference = 'Stop'
+Wait-Process -Id \${pid} -ErrorAction SilentlyContinue
+Copy-Item -Path \${psQuote(extract.path+'\\*')} -Destination \${psQuote(appDir)} -Recurse -Force
+if (-not (Test-Path -LiteralPath \${psQuote(exe)})) { throw 'Application executable missing after update.' }
+Start-Process -FilePath \${psQuote(exe)}
+Start-Sleep -Seconds 2
+Remove-Item -LiteralPath \${psQuote(temp.path)} -Recurse -Force -ErrorAction SilentlyContinue
+''');
+    await Process.start('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',script.path],mode:ProcessStartMode.detached);
     exit(0);
    }
    final extract=Directory('${temp.path}\\extracted')..createSync();
