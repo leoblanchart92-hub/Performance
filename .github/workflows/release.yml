@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   windows:
-    name: Build Windows installer and portable package and portable package
+    name: Build Windows installer and portable package
     runs-on: windows-latest
     steps:
       - name: Checkout
