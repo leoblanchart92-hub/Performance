@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.2.0"
 #endif
 
 [Setup]
@@ -9,7 +9,7 @@ AppVersion={#AppVersion}
 AppPublisher=leoblanchart92-hub
 DefaultDirName={autopf}\Performance
 DefaultGroupName=Performance
-UninstallDisplayIcon={app}\performance.exe
+UninstallDisplayIcon={app}\Performance.exe
 OutputDir=..\build\installer
 OutputBaseFilename=Performance-Setup
 Compression=lzma2
@@ -21,14 +21,14 @@ RestartApplications=no
 PrivilegesRequired=admin
 
 [Tasks]
-Name: "desktopicon"; Description: "Creer un raccourci sur le bureau"; GroupDescription: "Raccourcis supplementaires :"; Flags: unchecked
+Name: "desktopicon"; Description: "Créer un raccourci sur le bureau"; GroupDescription: "Raccourcis supplémentaires :"; Flags: unchecked
 
 [Files]
-Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\build\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Performance"; Filename: "{app}\performance.exe"
-Name: "{autodesktop}\Performance"; Filename: "{app}\performance.exe"; Tasks: desktopicon
+Name: "{group}\Performance"; Filename: "{app}\Performance.exe"
+Name: "{autodesktop}\Performance"; Filename: "{app}\Performance.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\performance.exe"; Description: "Lancer Performance"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\Performance.exe"; Description: "Lancer Performance"; Flags: postinstall nowait skipifsilent

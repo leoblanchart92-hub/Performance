@@ -1,16 +1,21 @@
-.dart_tool/
-.flutter-plugins
-.flutter-plugins-dependencies
-.packages
-.pub-cache/
-.pub/
+# .NET
+[Bb]in/
+[Oo]bj/
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Build outputs
 build/
+artifacts/
+publish/
+
+# IDE
 .idea/
 .vscode/
-*.iml
+
+# OS
 .DS_Store
 Thumbs.db
-__pycache__/
-*.py[cod]
-.venv/
-venv/

@@ -3,8 +3,7 @@ name: Build and release Performance
 on:
   push:
     branches:
-      - "main"
-      - "feature/performance-desktop"
+      - main
   workflow_dispatch:
 
 permissions:
@@ -12,56 +11,52 @@ permissions:
 
 jobs:
   windows:
-    name: Build Windows installer and portable package
+    name: Build Windows WPF application
     runs-on: windows-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Install unzip
-        shell: pwsh
-        run: choco install unzip --no-progress -y
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
         with:
-          channel: stable
-          cache: true
-      - name: Generate Windows runner
-        run: flutter create --platforms=windows --project-name performance .
-      - name: Remove generated example test
-        shell: pwsh
-        run: Remove-Item -Force test/widget_test.dart -ErrorAction SilentlyContinue
-      - name: Install dependencies
-        run: flutter pub get
-      - name: Analyze Dart code
-        run: flutter analyze --no-fatal-infos
-      - name: Run tests
-        run: flutter test
+          dotnet-version: 8.0.x
+
       - name: Set application version
         id: version
         shell: pwsh
         run: |
-          $version = "0.1.${{ github.run_number }}"
+          $version = "0.2.${{ github.run_number }}"
           "value=$version" >> $env:GITHUB_OUTPUT
           "Application version: $version"
-      - name: Build Windows release
-        shell: pwsh
-        run: flutter build windows --release --build-name=${{ steps.version.outputs.value }} --build-number=${{ github.run_number }}
+
+      - name: Restore and build WPF
+        run: dotnet build src/Performance/Performance.csproj --configuration Release -p:Version=${{ steps.version.outputs.value }}
+
+      - name: Publish self-contained Windows application
+        run: dotnet publish src/Performance/Performance.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=${{ steps.version.outputs.value }} --output build/publish
+
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
+
       - name: Create installer
         shell: pwsh
         run: |
-          $version = "${{ steps.version.outputs.value }}"
           New-Item -ItemType Directory -Force -Path "build/installer" | Out-Null
-          & "C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe" "/DAppVersion=$version" "installer/Performance.iss"
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=${{ steps.version.outputs.value }}" "installer/Performance.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Create portable package
         shell: pwsh
         run: |
-          $portable = "build/portable/Performance"
-          New-Item -ItemType Directory -Force -Path $portable | Out-Null
-          Copy-Item "build/windows/x64/runner/Release/*" $portable -Recurse -Force
-          Compress-Archive -Path "$portable/*" -DestinationPath "build/installer/Performance-Portable.zip" -Force
+          Compress-Archive -Path "build/publish/*" -DestinationPath "build/installer/Performance-Portable.zip" -Force
+
+      - name: Verify release files
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "build/installer/Performance-Setup.exe")) { throw "Setup file was not created." }
+          if (-not (Test-Path "build/installer/Performance-Portable.zip")) { throw "Portable ZIP was not created." }
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -70,6 +65,7 @@ jobs:
             build/installer/Performance-Setup.exe
             build/installer/Performance-Portable.zip
           if-no-files-found: error
+
       - name: Publish GitHub release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
