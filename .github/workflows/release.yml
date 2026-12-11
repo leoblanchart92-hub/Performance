@@ -60,7 +60,7 @@ jobs:
           $pfxPath = Join-Path $env:RUNNER_TEMP "performance-codesign.pfx"
           try {
             [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:CODE_SIGNING_CERT_BASE64))
-            $sdkBin = Join-Path $env:ProgramFiles(x86) "Windows Kits\10\bin"
+            $sdkBin = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\bin"
             $signtool = Get-ChildItem $sdkBin -Filter signtool.exe -Recurse |
               Where-Object { $_.FullName -like '*\x64\signtool.exe' } |
               Sort-Object LastWriteTime -Descending |
@@ -100,7 +100,7 @@ jobs:
           $pfxPath = Join-Path $env:RUNNER_TEMP "performance-codesign.pfx"
           try {
             [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:CODE_SIGNING_CERT_BASE64))
-            $sdkBin = Join-Path $env:ProgramFiles(x86) "Windows Kits\10\bin"
+            $sdkBin = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\bin"
             $signtool = Get-ChildItem $sdkBin -Filter signtool.exe -Recurse |
               Where-Object { $_.FullName -like '*\x64\signtool.exe' } |
               Sort-Object LastWriteTime -Descending |
