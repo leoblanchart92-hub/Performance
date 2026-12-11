@@ -127,7 +127,7 @@ class _HomePageState extends State<HomePage>{
   await loadProcesses();
  }
  @override Widget build(BuildContext context)=>Scaffold(body:Row(children:[
-  NavigationRail(extended:true,backgroundColor:const Color(0xFF0D111B),selectedIndex:page,onDestinationSelected:(i){setState(()=>page=i);if(i==1)loadProcesses();},
+  NavigationRail(extended:true,backgroundColor:const Color(0xFF0D111B),selectedIndex:page,onDestinationSelected:(i){setState(() { page=i; });if(i==1)loadProcesses();},
    leading:const Padding(padding:EdgeInsets.fromLTRB(12,24,12,32),child:Row(children:[CircleAvatar(backgroundColor:purple,child:Text('P')),SizedBox(width:10),Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('PERFORMANCE',style:TextStyle(fontWeight:FontWeight.w900)),Text('PC CONTROL CENTER',style:TextStyle(color:muted,fontSize:9))])])),
    destinations:const[NavigationRailDestination(icon:Icon(Icons.space_dashboard_outlined),selectedIcon:Icon(Icons.space_dashboard),label:Text('Vue générale')),NavigationRailDestination(icon:Icon(Icons.memory_outlined),selectedIcon:Icon(Icons.memory),label:Text('Processus')),NavigationRailDestination(icon:Icon(Icons.bolt_outlined),selectedIcon:Icon(Icons.bolt),label:Text('Optimisation'))],
    trailing:Expanded(child:Align(alignment:Alignment.bottomLeft,child:TextButton.icon(onPressed:updating?null:checkUpdate,icon:updating?const SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.system_update),label:const Text('Rechercher une mise à jour'))))),
