@@ -116,14 +116,14 @@ class Updater{
    if(!u.portable){
     onStatus('Préparation de l’installation et du redémarrage…');
     final appExe=Platform.resolvedExecutable;
-    final script=File('\${temp.path}\\install-and-restart.ps1');
+    final script=File('${temp.path}\\install-and-restart.ps1');
     String psQuote(String s)=>"'"+s.replaceAll("'","''")+"'";
     await script.writeAsString('''
 \$ErrorActionPreference = 'Stop'
-\$installer = \${psQuote(file.path)}
-\$app = \${psQuote(appExe)}
+\$installer = ${psQuote(file.path)}
+\$app = ${psQuote(appExe)}
 try {
-  Wait-Process -Id \${pid} -ErrorAction SilentlyContinue
+  Wait-Process -Id ${pid} -ErrorAction SilentlyContinue
   \$setup = Start-Process -FilePath \$installer -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS' -Verb RunAs -Wait -PassThru
   if (\$setup.ExitCode -ne 0) { throw "Setup exited with code \$([int]\$setup.ExitCode)" }
   if (-not (Test-Path -LiteralPath \$app)) { throw "Application executable not found: \$app" }
@@ -146,12 +146,12 @@ try {
    String psQuote(String s)=>"'"+s.replaceAll("'","''")+"'";
    await script.writeAsString('''
 \$ErrorActionPreference = 'Stop'
-Wait-Process -Id \${pid} -ErrorAction SilentlyContinue
-Copy-Item -Path \${psQuote(extract.path+'\\*')} -Destination \${psQuote(appDir)} -Recurse -Force
-if (-not (Test-Path -LiteralPath \${psQuote(exe)})) { throw 'Application executable missing after update.' }
-Start-Process -FilePath \${psQuote(exe)}
+Wait-Process -Id ${pid} -ErrorAction SilentlyContinue
+Copy-Item -Path ${psQuote(extract.path+'\\*')} -Destination ${psQuote(appDir)} -Recurse -Force
+if (-not (Test-Path -LiteralPath ${psQuote(exe)})) { throw 'Application executable missing after update.' }
+Start-Process -FilePath ${psQuote(exe)}
 Start-Sleep -Seconds 2
-Remove-Item -LiteralPath \${psQuote(temp.path)} -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath ${psQuote(temp.path)} -Recurse -Force -ErrorAction SilentlyContinue
 ''');
    await Process.start('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',script.path],mode:ProcessStartMode.detached);
    exit(0);
