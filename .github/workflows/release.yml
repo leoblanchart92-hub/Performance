@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   windows:
-    name: Build Windows installer
+    name: Build Windows installer and portable package and portable package
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -55,11 +55,20 @@ jobs:
           New-Item -ItemType Directory -Force -Path "build/installer" | Out-Null
           & "C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe" "/DAppVersion=$version" "installer/Performance.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Upload build artifact
+      - name: Create portable package
+        shell: pwsh
+        run: |
+          $portable = "build/portable/Performance"
+          New-Item -ItemType Directory -Force -Path $portable | Out-Null
+          Copy-Item "build/windows/x64/runner/Release/*" $portable -Recurse -Force
+          Compress-Archive -Path "$portable/*" -DestinationPath "build/installer/Performance-Portable.zip" -Force
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: Performance-Windows
-          path: build/installer/Performance-Setup.exe
+          path: |
+            build/installer/Performance-Setup.exe
+            build/installer/Performance-Portable.zip
           if-no-files-found: error
       - name: Publish GitHub release
         if: github.ref == 'refs/heads/main'
@@ -69,4 +78,6 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: Performance v${{ steps.version.outputs.value }}
           generate_release_notes: true
-          files: build/installer/Performance-Setup.exe
+          files: |
+            build/installer/Performance-Setup.exe
+            build/installer/Performance-Portable.zip
