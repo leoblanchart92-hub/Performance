@@ -117,7 +117,7 @@ class _HomePageState extends State<HomePage>{
  }
  Future<void> highPerf()async{
   if(!await confirm('Hautes performances','Activer le profil Windows Hautes performances ? La consommation et la température peuvent augmenter.'))return;
-  final r=await Process.run('powercfg.exe',['/setactive','SCHEME_MIN']);
+  final r=await Process.run('powercfg.exe',['/setactive','SCHEME_MAX']);
   if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(r.exitCode==0?'Profil activé.':'Windows n’a pas pu activer ce profil.')));
  }
  Future<void> stop(Proc p)async{
